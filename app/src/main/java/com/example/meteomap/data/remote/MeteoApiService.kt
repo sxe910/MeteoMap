@@ -5,11 +5,11 @@ import retrofit2.http.Path
 
 interface MeteoApiService {
 
-    @GET("v1/stations")
-    suspend fun getStations(): List<StationDto>
+    @GET("v1/places")
+    suspend fun getPlaces(): List<PlaceDto>
 
-    @GET("v1/stations/{stationCode}/observations/latest")
-    suspend fun getLatestObservations(
-        @Path("stationCode") stationCode: String
-    ): StationObservationsResponseDto
+    @GET("v1/places/{placeCode}/forecasts/long-term")
+    suspend fun getPlaceLongTermForecast(
+        @Path("placeCode") placeCode: String
+    ): PlaceForecastResponseDto
 }

@@ -1,6 +1,5 @@
 package com.example.meteomap.ui.auth
 
-import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.meteomap.data.auth.AuthSessionProvider
@@ -49,6 +48,7 @@ class AuthViewModel @Inject constructor(
 
     fun submit() {
         val state = _uiState.value
+        if (state.isLoading) return
         val email = state.email.trim()
         val password = state.password
 
@@ -72,13 +72,16 @@ class AuthViewModel @Inject constructor(
                     )
                 }
             }.onSuccess {
-                _uiState.update { it.copy(isLoading = false, errorMessage = null) }
+                // This ViewModel is Activity-scoped and survives logout. Wipe the typed
+                // credentials so the next person on this device doesn't find the previous
+                // user's email and password pre-filled one tap away from re-login.
+                _uiState.value = AuthUiState()
             }
         }
     }
 
     private fun validateInput(email: String, password: String): String? {
-        if (email.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+        if (email.isBlank() || !EMAIL_REGEX.matches(email)) {
             return "Please enter a valid email address."
         }
         if (password.length < 6) {
@@ -103,5 +106,13 @@ class AuthViewModel @Inject constructor(
             }
             else -> throwable.localizedMessage ?: "Authentication failed."
         }
+    }
+
+    private companion object {
+        // Same pattern as android.util.Patterns.EMAIL_ADDRESS, kept in pure Kotlin so the
+        // ViewModel can be unit-tested on the JVM without Robolectric.
+        val EMAIL_REGEX = Regex(
+            """[a-zA-Z0-9+._%\-]{1,256}@[a-zA-Z0-9][a-zA-Z0-9\-]{0,64}(\.[a-zA-Z0-9][a-zA-Z0-9\-]{0,25})+"""
+        )
     }
 }

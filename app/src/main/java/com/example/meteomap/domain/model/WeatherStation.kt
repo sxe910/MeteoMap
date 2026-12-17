@@ -25,8 +25,17 @@ enum class WeatherConditionCategory(val label: String) {
     }
 }
 
-data class WeatherObservation(
-    val observationTimeUtc: String,
+data class WeatherPlace(
+    val code: String,
+    val name: String,
+    val administrativeDivision: String,
+    val countryCode: String,
+    val latitude: Double,
+    val longitude: Double
+)
+
+data class ForecastTimestamp(
+    val forecastTimeUtc: String,
     val airTemperature: Double?,
     val feelsLikeTemperature: Double?,
     val windSpeed: Double?,
@@ -35,46 +44,15 @@ data class WeatherObservation(
     val cloudCover: Int?,
     val seaLevelPressure: Double?,
     val relativeHumidity: Int?,
-    val precipitation: Double?,
+    val totalPrecipitation: Double?,
     val conditionCode: String?
 ) {
     val conditionCategory: WeatherConditionCategory
         get() = WeatherConditionCategory.fromConditionCode(conditionCode)
 }
 
-data class WeatherStation(
-    val code: String,
-    val name: String,
-    val latitude: Double,
-    val longitude: Double,
-    val latestObservation: WeatherObservation?
+data class PlaceForecast(
+    val place: WeatherPlace,
+    val forecastCreationTimeUtc: String?,
+    val timestamps: List<ForecastTimestamp>
 )
-
-data class WeatherFilter(
-    val conditionCategory: WeatherConditionCategory = WeatherConditionCategory.ALL,
-    val minTemperature: Double? = null,
-    val maxTemperature: Double? = null
-) {
-    fun matches(station: WeatherStation): Boolean {
-        val obs = station.latestObservation
-        if (conditionCategory != WeatherConditionCategory.ALL) {
-            if (obs == null || obs.conditionCategory != conditionCategory) {
-                return false
-            }
-        }
-        if (minTemperature != null) {
-            val temp = obs?.airTemperature ?: return false
-            if (temp < minTemperature) return false
-        }
-        if (maxTemperature != null) {
-            val temp = obs?.airTemperature ?: return false
-            if (temp > maxTemperature) return false
-        }
-        return true
-    }
-
-    val isActive: Boolean
-        get() = conditionCategory != WeatherConditionCategory.ALL ||
-            minTemperature != null ||
-            maxTemperature != null
-}

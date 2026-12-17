@@ -5,14 +5,18 @@ import androidx.lifecycle.viewModelScope
 import com.example.meteomap.data.auth.AuthSessionProvider
 import com.example.meteomap.data.repository.MeteoRepository
 import com.example.meteomap.domain.model.NoInternetException
+import com.example.meteomap.domain.model.PlaceCatalog
+import com.example.meteomap.domain.model.PlaceFilter
+import com.example.meteomap.domain.model.PlaceForecast
 import com.example.meteomap.domain.model.UnauthorizedException
-import com.example.meteomap.domain.model.WeatherConditionCategory
-import com.example.meteomap.domain.model.WeatherFilter
-import com.example.meteomap.domain.model.WeatherStation
+import com.example.meteomap.domain.model.WeatherPlace
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -25,14 +29,21 @@ sealed interface MapError {
 }
 
 data class MapUiState(
-    val isLoading: Boolean = false,
-    val allStations: List<WeatherStation> = emptyList(),
-    val filter: WeatherFilter = WeatherFilter(),
-    val selectedStation: WeatherStation? = null,
-    val error: MapError? = null
+    val isLoadingPlaces: Boolean = false,
+    val catalog: PlaceCatalog = PlaceCatalog.EMPTY,
+    val filter: PlaceFilter = PlaceFilter(),
+    /** Places shown on the map. Stored, not a getter, so it isn't recomputed per recomposition. */
+    val filteredPlaces: List<WeatherPlace> = emptyList(),
+    /** Ranked matches for the search box. */
+    val suggestions: List<WeatherPlace> = emptyList(),
+    val selectedPlace: WeatherPlace? = null,
+    val isLoadingForecast: Boolean = false,
+    val selectedForecast: PlaceForecast? = null,
+    val forecastError: MapError? = null,
+    val placesError: MapError? = null
 ) {
-    val filteredStations: List<WeatherStation>
-        get() = allStations.filter { filter.matches(it) }
+    val allPlaces: List<WeatherPlace>
+        get() = catalog.places
 }
 
 @HiltViewModel
@@ -44,80 +55,157 @@ class MapViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(MapUiState())
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
+    private var placesJob: Job? = null
+    private var forecastJob: Job? = null
+
     init {
-        loadStations()
+        // MainActivity has no NavHost, so this ViewModel is Activity-scoped and outlives
+        // a single auth session. Bind its state to the signed-in user: wipe everything
+        // (and cancel in-flight loads) on sign-out, and load fresh data for each new user.
+        viewModelScope.launch {
+            authSessionProvider.authState
+                .map { it?.uid }
+                .distinctUntilChanged()
+                .collect { uid ->
+                    resetSessionState()
+                    if (uid != null) loadPlaces()
+                }
+        }
     }
 
-    fun loadStations() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-            meteoRepository.fetchStationsWithLatestObservations()
-                .onSuccess { stations ->
+    fun loadPlaces() {
+        // A newer load supersedes an older one, so a slow stale response can't win.
+        placesJob?.cancel()
+        placesJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingPlaces = true, placesError = null) }
+            meteoRepository.fetchPlaces()
+                .onSuccess { places ->
                     _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            allStations = stations,
-                            error = null
-                        )
+                        it.copy(isLoadingPlaces = false, catalog = PlaceCatalog(places))
+                            .withFilter(it.filter)
                     }
                 }
                 .onFailure { throwable ->
-                    when (throwable) {
-                        is UnauthorizedException -> {
-                            _uiState.update { it.copy(isLoading = false) }
-                            authSessionProvider.signOut()
-                        }
-                        is NoInternetException -> {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    error = MapError.NoInternet(
-                                        throwable.message ?: "No internet connection."
-                                    )
-                                )
-                            }
-                        }
-                        else -> {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    error = MapError.ApiFailure(
-                                        throwable.message ?: "Failed to load weather stations."
-                                    )
-                                )
-                            }
-                        }
+                    handleFailure(throwable) { mapError ->
+                        _uiState.update { it.copy(isLoadingPlaces = false, placesError = mapError) }
                     }
                 }
         }
     }
 
-    fun selectConditionFilter(category: WeatherConditionCategory) {
-        _uiState.update {
-            it.copy(filter = it.filter.copy(conditionCategory = category))
-        }
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.withFilter(it.filter.copy(searchQuery = query)) }
     }
 
-    fun setTemperatureRange(minTemp: Double?, maxTemp: Double?) {
-        _uiState.update {
-            it.copy(
-                filter = it.filter.copy(
-                    minTemperature = minTemp,
-                    maxTemperature = maxTemp
-                )
-            )
+    fun selectAdministrativeDivision(division: String?) {
+        _uiState.update { it.withFilter(it.filter.copy(administrativeDivision = division)) }
+    }
+
+    fun toggleCountry(countryCode: String) {
+        _uiState.update { state ->
+            val codes = state.filter.countryCodes
+            val updated = if (countryCode in codes) codes - countryCode else codes + countryCode
+            // A municipality from a country that is no longer selected would match nothing.
+            val division = state.filter.administrativeDivision?.takeIf { selected ->
+                updated.isEmpty() || state.catalog.places.any {
+                    it.administrativeDivision == selected && it.countryCode in updated
+                }
+            }
+            state.withFilter(state.filter.copy(countryCodes = updated, administrativeDivision = division))
         }
     }
 
     fun clearFilters() {
-        _uiState.update { it.copy(filter = WeatherFilter()) }
+        _uiState.update { it.withFilter(PlaceFilter()) }
     }
 
-    fun selectStation(station: WeatherStation?) {
-        _uiState.update { it.copy(selectedStation = station) }
+    fun selectPlace(place: WeatherPlace?) {
+        forecastJob?.cancel()
+        if (place == null) {
+            _uiState.update {
+                it.copy(
+                    selectedPlace = null,
+                    isLoadingForecast = false,
+                    selectedForecast = null,
+                    forecastError = null
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                selectedPlace = place,
+                isLoadingForecast = true,
+                selectedForecast = null,
+                forecastError = null
+            )
+        }
+        loadForecastForPlace(place.code)
+    }
+
+    fun retryForecast() {
+        val code = _uiState.value.selectedPlace?.code ?: return
+        forecastJob?.cancel()
+        _uiState.update { it.copy(isLoadingForecast = true, forecastError = null) }
+        loadForecastForPlace(code)
+    }
+
+    private fun loadForecastForPlace(placeCode: String) {
+        forecastJob = viewModelScope.launch {
+            meteoRepository.fetchPlaceForecast(placeCode)
+                .onSuccess { forecast ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingForecast = false,
+                            selectedForecast = forecast,
+                            forecastError = null
+                        )
+                    }
+                }
+                .onFailure { throwable ->
+                    handleFailure(throwable) { mapError ->
+                        _uiState.update {
+                            it.copy(isLoadingForecast = false, forecastError = mapError)
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun handleFailure(throwable: Throwable, onMapped: (MapError) -> Unit) {
+        when (throwable) {
+            // The session ended or changed mid-flight. Don't call signOut() here: after an
+            // account switch that would log out the *new* user. The authState collector
+            // in init already resets this screen.
+            is UnauthorizedException -> {
+                _uiState.update { it.copy(isLoadingPlaces = false, isLoadingForecast = false) }
+            }
+            is NoInternetException -> {
+                onMapped(MapError.NoInternet(throwable.message ?: "No internet connection."))
+            }
+            else -> {
+                onMapped(MapError.ApiFailure(throwable.message ?: "Failed to load weather data."))
+            }
+        }
     }
 
     fun signOut() {
+        resetSessionState()
         authSessionProvider.signOut()
     }
+
+    private fun resetSessionState() {
+        placesJob?.cancel()
+        forecastJob?.cancel()
+        placesJob = null
+        forecastJob = null
+        _uiState.value = MapUiState()
+    }
+
+    private fun MapUiState.withFilter(filter: PlaceFilter): MapUiState = copy(
+        filter = filter,
+        filteredPlaces = catalog.filter(filter),
+        suggestions = catalog.suggestions(filter)
+    )
 }

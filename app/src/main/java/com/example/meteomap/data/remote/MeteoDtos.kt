@@ -3,9 +3,11 @@ package com.example.meteomap.data.remote
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class StationDto(
+data class PlaceDto(
     val code: String,
     val name: String,
+    val administrativeDivision: String = "",
+    val countryCode: String = "",
     val coordinates: CoordinatesDto
 )
 
@@ -16,14 +18,16 @@ data class CoordinatesDto(
 )
 
 @Serializable
-data class StationObservationsResponseDto(
-    val station: StationDto,
-    val observations: List<ObservationDto> = emptyList()
+data class PlaceForecastResponseDto(
+    val place: PlaceDto,
+    val forecastType: String? = null,
+    val forecastCreationTimeUtc: String? = null,
+    val forecastTimestamps: List<ForecastTimestampDto> = emptyList()
 )
 
 @Serializable
-data class ObservationDto(
-    val observationTimeUtc: String,
+data class ForecastTimestampDto(
+    val forecastTimeUtc: String,
     val airTemperature: Double? = null,
     val feelsLikeTemperature: Double? = null,
     val windSpeed: Double? = null,
@@ -32,6 +36,6 @@ data class ObservationDto(
     val cloudCover: Int? = null,
     val seaLevelPressure: Double? = null,
     val relativeHumidity: Int? = null,
-    val precipitation: Double? = null,
+    val totalPrecipitation: Double? = null,
     val conditionCode: String? = null
 )

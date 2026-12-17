@@ -2,20 +2,16 @@ package com.example.meteomap.data.repository
 
 import com.example.meteomap.data.auth.AuthSessionProvider
 import com.example.meteomap.data.remote.ConnectivityChecker
+import com.example.meteomap.data.remote.ForecastTimestampDto
 import com.example.meteomap.data.remote.MeteoApiService
-import com.example.meteomap.data.remote.ObservationDto
-import com.example.meteomap.data.remote.StationDto
+import com.example.meteomap.data.remote.PlaceDto
 import com.example.meteomap.domain.model.ApiException
+import com.example.meteomap.domain.model.ForecastTimestamp
 import com.example.meteomap.domain.model.NoInternetException
+import com.example.meteomap.domain.model.PlaceForecast
 import com.example.meteomap.domain.model.UnauthorizedException
-import com.example.meteomap.domain.model.WeatherObservation
-import com.example.meteomap.domain.model.WeatherStation
+import com.example.meteomap.domain.model.WeatherPlace
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import retrofit2.HttpException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -30,31 +26,41 @@ class MeteoRepositoryImpl @Inject constructor(
     private val apiService: MeteoApiService
 ) : MeteoRepository {
 
-    override suspend fun fetchStationsWithLatestObservations(): Result<List<WeatherStation>> {
-        // Data-layer enforcement: never allow API calls when unauthenticated.
-        if (!authSessionProvider.isLoggedIn) {
-            return Result.failure(UnauthorizedException())
+    override suspend fun fetchPlaces(): Result<List<WeatherPlace>> {
+        return executeProtectedRequest {
+            apiService.getPlaces().map { it.toDomain() }
         }
+    }
+
+    override suspend fun fetchPlaceForecast(placeCode: String): Result<PlaceForecast> {
+        return executeProtectedRequest {
+            val response = apiService.getPlaceLongTermForecast(placeCode)
+            PlaceForecast(
+                place = response.place.toDomain(),
+                forecastCreationTimeUtc = response.forecastCreationTimeUtc,
+                timestamps = response.forecastTimestamps.map { it.toDomain() }
+            )
+        }
+    }
+
+    private suspend fun <T> executeProtectedRequest(block: suspend () -> T): Result<T> {
+        // Data-layer enforcement: never allow API calls when unauthenticated.
+        // The request is bound to the session (uid) that started it.
+        val sessionUid = authSessionProvider.currentUser?.uid
+            ?: return Result.failure(UnauthorizedException())
 
         if (!connectivityChecker.isOnline()) {
             return Result.failure(NoInternetException())
         }
 
         return try {
-            val stations = apiService.getStations()
-            val semaphore = Semaphore(permits = MAX_CONCURRENT_OBSERVATION_CALLS)
-
-            val stationsWithObservations = supervisorScope {
-                stations.map { station ->
-                    async {
-                        semaphore.withPermit {
-                            fetchStationObservationSafely(station)
-                        }
-                    }
-                }.awaitAll()
+            val data = block()
+            // Never return data if the user signed out, or a different user signed in,
+            // while the request was in flight.
+            if (authSessionProvider.currentUser?.uid != sessionUid) {
+                throw UnauthorizedException("Auth session ended while weather data was loading.")
             }
-
-            Result.success(stationsWithObservations)
+            Result.success(data)
         } catch (e: CancellationException) {
             throw e
         } catch (e: UnauthorizedException) {
@@ -81,29 +87,17 @@ class MeteoRepositoryImpl @Inject constructor(
         }
     }
 
-    private suspend fun fetchStationObservationSafely(station: StationDto): WeatherStation {
-        val latestObs = try {
-            apiService.getLatestObservations(station.code).observations.lastOrNull()?.toDomain()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: UnauthorizedException) {
-            // Propagate auth failures immediately instead of swallowing them per-station.
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+    private fun PlaceDto.toDomain(): WeatherPlace = WeatherPlace(
+        code = code,
+        name = name,
+        administrativeDivision = administrativeDivision,
+        countryCode = countryCode,
+        latitude = coordinates.latitude,
+        longitude = coordinates.longitude
+    )
 
-        return WeatherStation(
-            code = station.code,
-            name = station.name,
-            latitude = station.coordinates.latitude,
-            longitude = station.coordinates.longitude,
-            latestObservation = latestObs
-        )
-    }
-
-    private fun ObservationDto.toDomain(): WeatherObservation = WeatherObservation(
-        observationTimeUtc = observationTimeUtc,
+    private fun ForecastTimestampDto.toDomain(): ForecastTimestamp = ForecastTimestamp(
+        forecastTimeUtc = forecastTimeUtc,
         airTemperature = airTemperature,
         feelsLikeTemperature = feelsLikeTemperature,
         windSpeed = windSpeed,
@@ -112,11 +106,7 @@ class MeteoRepositoryImpl @Inject constructor(
         cloudCover = cloudCover,
         seaLevelPressure = seaLevelPressure,
         relativeHumidity = relativeHumidity,
-        precipitation = precipitation,
+        totalPrecipitation = totalPrecipitation,
         conditionCode = conditionCode
     )
-
-    private companion object {
-        const val MAX_CONCURRENT_OBSERVATION_CALLS = 6
-    }
 }
