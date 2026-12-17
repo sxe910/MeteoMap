@@ -39,3 +39,25 @@ data class ForecastTimestampDto(
     val totalPrecipitation: Double? = null,
     val conditionCode: String? = null
 )
+
+@Serializable
+data class StationDto(
+    val code: String,
+    val name: String,
+    val coordinates: CoordinatesDto
+)
+
+@Serializable
+data class StationObservationsResponseDto(
+    val station: StationDto,
+    val observations: List<ObservationDto> = emptyList()
+)
+
+@Serializable
+data class ObservationDto(
+    val observationTimeUtc: String,
+    val airTemperature: Double? = null,
+    val windSpeed: Double? = null,
+    val windGust: Double? = null,
+    val precipitation: Double? = null
+)

@@ -2,6 +2,7 @@ package com.example.meteomap.ui.map
 
 import com.example.meteomap.data.repository.MeteoRepository
 import com.example.meteomap.domain.model.PlaceForecast
+import com.example.meteomap.domain.model.PlaceHistory
 import com.example.meteomap.domain.model.UnauthorizedException
 import com.example.meteomap.domain.model.WeatherPlace
 import com.example.meteomap.testing.FakeAuthSessionProvider
@@ -40,6 +41,9 @@ class MapViewModelTest {
 
         override suspend fun fetchPlaceForecast(placeCode: String): Result<PlaceForecast> =
             CompletableDeferred<Result<PlaceForecast>>().await()
+
+        override suspend fun fetchPlaceHistory(place: WeatherPlace): Result<PlaceHistory?> =
+            Result.success(null)
     }
 
     private fun place(

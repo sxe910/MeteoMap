@@ -12,4 +12,14 @@ interface MeteoApiService {
     suspend fun getPlaceLongTermForecast(
         @Path("placeCode") placeCode: String
     ): PlaceForecastResponseDto
+
+    @GET("v1/stations")
+    suspend fun getStations(): List<StationDto>
+
+    /** Hourly measurements for one UTC day, [date] as yyyy-MM-dd. */
+    @GET("v1/stations/{stationCode}/observations/{date}")
+    suspend fun getStationObservations(
+        @Path("stationCode") stationCode: String,
+        @Path("date") date: String
+    ): StationObservationsResponseDto
 }

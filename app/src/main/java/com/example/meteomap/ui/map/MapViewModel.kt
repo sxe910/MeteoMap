@@ -8,6 +8,7 @@ import com.example.meteomap.domain.model.NoInternetException
 import com.example.meteomap.domain.model.PlaceCatalog
 import com.example.meteomap.domain.model.PlaceFilter
 import com.example.meteomap.domain.model.PlaceForecast
+import com.example.meteomap.domain.model.PlaceHistory
 import com.example.meteomap.domain.model.UnauthorizedException
 import com.example.meteomap.domain.model.WeatherPlace
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +29,16 @@ sealed interface MapError {
     data class ApiFailure(override val message: String) : MapError
 }
 
+/** Past measurements for the selected place. */
+sealed interface HistoryState {
+    data object Idle : HistoryState
+    data object Loading : HistoryState
+    /** No weather station is close enough to the place. */
+    data object NoStationNearby : HistoryState
+    data object Failed : HistoryState
+    data class Ready(val history: PlaceHistory) : HistoryState
+}
+
 data class MapUiState(
     val isLoadingPlaces: Boolean = false,
     val catalog: PlaceCatalog = PlaceCatalog.EMPTY,
@@ -40,6 +51,7 @@ data class MapUiState(
     val isLoadingForecast: Boolean = false,
     val selectedForecast: PlaceForecast? = null,
     val forecastError: MapError? = null,
+    val history: HistoryState = HistoryState.Idle,
     val placesError: MapError? = null
 ) {
     val allPlaces: List<WeatherPlace>
@@ -57,6 +69,7 @@ class MapViewModel @Inject constructor(
 
     private var placesJob: Job? = null
     private var forecastJob: Job? = null
+    private var historyJob: Job? = null
 
     init {
         // MainActivity has no NavHost, so this ViewModel is Activity-scoped and outlives
@@ -121,13 +134,15 @@ class MapViewModel @Inject constructor(
 
     fun selectPlace(place: WeatherPlace?) {
         forecastJob?.cancel()
+        historyJob?.cancel()
         if (place == null) {
             _uiState.update {
                 it.copy(
                     selectedPlace = null,
                     isLoadingForecast = false,
                     selectedForecast = null,
-                    forecastError = null
+                    forecastError = null,
+                    history = HistoryState.Idle
                 )
             }
             return
@@ -142,6 +157,7 @@ class MapViewModel @Inject constructor(
             )
         }
         loadForecastForPlace(place.code)
+        loadHistoryForPlace(place)
     }
 
     fun retryForecast() {
@@ -149,6 +165,35 @@ class MapViewModel @Inject constructor(
         forecastJob?.cancel()
         _uiState.update { it.copy(isLoadingForecast = true, forecastError = null) }
         loadForecastForPlace(code)
+        val place = _uiState.value.selectedPlace
+        if (place != null && _uiState.value.history is HistoryState.Failed) loadHistoryForPlace(place)
+    }
+
+    fun retryHistory() {
+        _uiState.value.selectedPlace?.let(::loadHistoryForPlace)
+    }
+
+    private fun loadHistoryForPlace(place: WeatherPlace) {
+        historyJob?.cancel()
+        _uiState.update { it.copy(history = HistoryState.Loading) }
+        historyJob = viewModelScope.launch {
+            val result = meteoRepository.fetchPlaceHistory(place)
+            // History is a nice-to-have: a failure never touches the forecast state.
+            _uiState.update {
+                it.copy(
+                    history = result.fold(
+                        onSuccess = { history ->
+                            if (history == null || history.observations.isEmpty()) {
+                                HistoryState.NoStationNearby
+                            } else {
+                                HistoryState.Ready(history)
+                            }
+                        },
+                        onFailure = { HistoryState.Failed }
+                    )
+                )
+            }
+        }
     }
 
     private fun loadForecastForPlace(placeCode: String) {
@@ -198,8 +243,10 @@ class MapViewModel @Inject constructor(
     private fun resetSessionState() {
         placesJob?.cancel()
         forecastJob?.cancel()
+        historyJob?.cancel()
         placesJob = null
         forecastJob = null
+        historyJob = null
         _uiState.value = MapUiState()
     }
 
