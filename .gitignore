@@ -1,0 +1,42 @@
+# Built application files
+*.apk
+*.ap_
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+release/
+
+# Gradle files
+.gradle/
+build/
+*/build/
+
+# Local configuration & secrets (NEVER commit API keys or Firebase config)
+local.properties
+secrets.properties
+app/google-services.json
+**/google-services.json
+
+# IntelliJ / Android Studio
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.jks
+*.keystore
+
+# Kotlin compiler cache
+.kotlin/
+
+# Claude Code local settings
+.claude/settings.local.json

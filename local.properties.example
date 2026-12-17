@@ -1,0 +1,3 @@
+# Copy this file to local.properties if needed (Android Studio generates it automatically).
+# local.properties is gitignored and will never be committed.
+sdk.dir=C\:\\Users\\<YOUR_USER>\\AppData\\Local\\Android\\Sdk
