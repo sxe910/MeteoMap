@@ -4,10 +4,19 @@ MeteoMap is an Android app that puts weather forecasts for about 2,500 places in
 
 Built with Kotlin, Jetpack Compose (Material 3), Hilt, Retrofit, Firebase Authentication and MapLibre Native with OpenFreeMap tiles.
 
+<p align="center">
+  <img src="docs/screenshots/map-overview.png" alt="Map of Lithuania with forecast places grouped into numbered cluster bubbles" width="240">
+  &nbsp;
+  <img src="docs/screenshots/forecast.png" alt="Forecast sheet for Šiauliai showing current conditions, weather tiles and the next 24 hours" width="240">
+  &nbsp;
+  <img src="docs/screenshots/trend-chart.png" alt="Trend chart of measured temperature for the past 3 days and forecast for the next 2" width="240">
+</p>
+
 ---
 
 ## Contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
@@ -17,6 +26,22 @@ Built with Kotlin, Jetpack Compose (Material 3), Hilt, Retrofit, Firebase Authen
 - [Data sources](#data-sources)
 - [Security and secrets](#security-and-secrets)
 - [Troubleshooting](#troubleshooting)
+
+---
+
+## Screenshots
+
+| Map overview | Search | Municipality filter |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/map-overview.png" alt="Map with clustered forecast places, the search bar and country filter chips" width="240"> | <img src="docs/screenshots/search.png" alt="Typing siau suggests Šiaudinė, Šiauduva and Šiauliai" width="240"> | <img src="docs/screenshots/municipality-filter.png" alt="Municipality picker listing municipalities with place counts" width="240"> |
+| About 2,500 places clustered at country zoom, with country chips and a count of matching places. | Accent-insensitive search: `siau` finds **Šiauliai**. | Pick a municipality to show only its places. |
+
+| Forecast | Trend chart |
+|:---:|:---:|
+| <img src="docs/screenshots/forecast.png" alt="Forecast sheet for Šiauliai" width="240"> | <img src="docs/screenshots/trend-chart.png" alt="Measured and forecast temperature chart for Šiauliai" width="240"> |
+| Current conditions, weather tiles and the next 24 hours. | 3 days measured at the nearest station, 2 days forecast. |
+
+Screenshots were taken on an Android emulator (1080 × 2400) and scaled to half size.
 
 ---
 
